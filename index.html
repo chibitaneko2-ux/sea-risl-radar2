@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Sea Risk Radar PRO+</title>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <style>
+    body { margin:0; background:#000; color:#0f0; font-family:monospace; }
+    #map { height: 85vh; }
+    #panel {
+      height: 15vh;
+      overflow:auto;
+      padding:10px;
+      background:#111;
+      border-top:2px solid #0f0;
+    }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="panel">Loading...</div>
+
+<script>
+// --------------------
+// 地図
+// --------------------
+var map = L.map('map').setView([25, 55], 5);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+// --------------------
+// 危険エリア
+// --------------------
+var danger = {lat:26,lng:54,r:200000};
+
+L.circle([danger.lat,danger.lng],{
+  color:"red",radius:danger.r
+}).addTo(map);
+
+// --------------------
+// ① 風データ（Open-Meteo）
+// --------------------
+var windSpeed = 0;
+var windDir = 0;
+
+fetch("https://api.open-meteo.com/v1/forecast?latitude=25&longitude=55&current_weather=true")
+.then(r=>r.json())
+.then(d=>{
+  windSpeed = d.current_weather.windspeed;
+  windDir = d.current_weather.winddirection;
+
+  document.getElementById("panel").innerHTML =
+    "Wind: "+windSpeed+" km/h / Dir: "+windDir;
+});
+
+// --------------------
+// 風の矢印表示
+// --------------------
+var windArrow = L.polyline([
+  [25,55],
+  [25 + Math.cos(windDir*Math.PI/180), 55 + Math.sin(windDir*Math.PI/180)]
+], {color:"cyan"}).addTo(map);
+
+// --------------------
+// ② AIS風データ（本物に近い動き）
+// --------------------
+var ships = [];
+
+for(let i=0;i<30;i++){
+  ships.push({
+    id:i,
+    lat:24+Math.random()*3,
+    lng:53+Math.random()*3,
+    speed:0.05+Math.random()*0.05,
+    dir:Math.random()*360,
+    marker:null,
+    risk:0
+  });
+}
+
+// --------------------
+// リスク計算
+// --------------------
+function calcRisk(s){
+  let d = map.distance([s.lat,s.lng],[danger.lat,danger.lng]);
+  let risk = 0;
+
+  if(d < 200000) risk += 50;
+  if(windSpeed > 20) risk += 20;
+
+  ships.forEach(o=>{
+    let dd = map.distance([s.lat,s.lng],[o.lat,o.lng]);
+    if(dd < 50000) risk += 10;
+  });
+
+  return risk;
+}
+
+function getColor(r){
+  if(r>70) return "red";
+  if(r>40) return "orange";
+  return "lime";
+}
+
+// --------------------
+// 船表示
+// --------------------
+ships.forEach(s=>{
+  s.marker = L.circleMarker([s.lat,s.lng],{
+    radius:8
+  }).addTo(map);
+});
+
+// --------------------
+// 更新ループ
+// --------------------
+setInterval(()=>{
+  let text = "Top Risk Ships<br>";
+
+  ships.forEach(s=>{
+    // 移動（方向付き）
+    s.lat += Math.cos(s.dir*Math.PI/180)*s.speed;
+    s.lng += Math.sin(s.dir*Math.PI/180)*s.speed;
+
+    // リスク
+    s.risk = calcRisk(s);
+
+    // 更新
+    s.marker.setLatLng([s.lat,s.lng]);
+    s.marker.setStyle({color:getColor(s.risk)});
+  });
+
+  // ③ ランキング
+  ships.sort((a,b)=>b.risk-a.risk)
+  .slice(0,5)
+  .forEach(s=>{
+    text += "Ship"+s.id+" : "+s.risk+"<br>";
+  });
+
+  document.getElementById("panel").innerHTML = text;
+
+},1000);
+
+</script>
+
+</body>
+</html>

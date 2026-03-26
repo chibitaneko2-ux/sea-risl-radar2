@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Sea Traffic AI Avoidance</title>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <style>
+    body { margin:0; background:#000; color:#0f0; font-family:monospace; }
+    #map { height: 85vh; }
+    #panel { height:15vh; background:#111; padding:10px; overflow:auto;}
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="panel">Loading...</div>
+
+<script>
+// 地図
+var map = L.map('map').setView([25, 55], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+// 航路
+var routes = [
+  [[25.27,55.3],[25.1,54.8],[24.8,54.2],[24.5,54.4]],
+  [[24.5,54.4],[24.7,53.5],[25.0,52.5],[25.3,51.5]],
+  [[25.27,55.3],[25.2,54.5],[25.1,53.5],[25.2,52.5],[25.3,51.5]]
+];
+
+routes.forEach(r=>{
+  L.polyline(r,{color:"cyan"}).addTo(map);
+});
+
+// 船
+var ships = [];
+
+routes.forEach((route,i)=>{
+  for(let j=0;j<10;j++){
+    ships.push({
+      id:i+"-"+j,
+      route:route,
+      segment:0,
+      t:Math.random(),
+      speed:0.002 + Math.random()*0.002,
+      lat:0,
+      lng:0,
+      marker:null,
+      avoid:false,
+      avoidAngle:0
+    });
+  }
+});
+
+// 未来予測
+function predictFuture(s){
+  let t = s.t + s.speed * 200;
+  let seg = s.segment;
+  let route = s.route;
+
+  while(t > 1){
+    t -= 1;
+    seg++;
+    if(seg >= route.length-1) seg = 0;
+  }
+
+  let start = route[seg];
+  let end = route[seg+1];
+
+  return [
+    start[0] + (end[0]-start[0])*t,
+    start[1] + (end[1]-start[1])*t
+  ];
+}
+
+// 衝突判定
+function willCollide(s){
+  let f1 = predictFuture(s);
+
+  for(let o of ships){
+    if(s.id === o.id) continue;
+
+    let f2 = predictFuture(o);
+    let d = map.distance(f1,f2);
+
+    if(d < 20000) return true;
+  }
+
+  return false;
+}
+
+// 更新
+setInterval(()=>{
+
+  let text = "AI Avoidance Active<br>";
+
+  ships.forEach(s=>{
+
+    let route = s.route;
+    let start = route[s.segment];
+    let end = route[s.segment+1];
+
+    // 衝突チェック
+    let danger = willCollide(s);
+
+    if(danger){
+      s.avoid = true;
+      s.avoidAngle += 0.05; // 徐々に回避
+    } else {
+      s.avoid = false;
+      s.avoidAngle *= 0.9; // 元に戻る
+    }
+
+    // 通常進行
+    s.t += s.speed;
+
+    if(s.t > 1){
+      s.t = 0;
+      s.segment++;
+      if(s.segment >= route.length-1) s.segment = 0;
+    }
+
+    let lat = start[0] + (end[0]-start[0])*s.t;
+    let lng = start[1] + (end[1]-start[1])*s.t;
+
+    // ⭐ 回避動作（横にずらす）
+    if(s.avoid){
+      lat += Math.cos(s.avoidAngle) * 0.05;
+      lng += Math.sin(s.avoidAngle) * 0.05;
+    }
+
+    s.lat = lat;
+    s.lng = lng;
+
+    if(!s.marker){
+      s.marker = L.circleMarker([lat,lng],{radius:6}).addTo(map);
+    }
+
+    s.marker.setLatLng([lat,lng]);
+    s.marker.setStyle({color: danger ? "red" : "lime"});
+
+    if(danger){
+      text += "Ship"+s.id+" avoiding<br>";
+    }
+
+  });
+
+  document.getElementById("panel").innerHTML = text;
+
+},1000);
+
+</script>
+</body>
+</html>
